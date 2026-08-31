@@ -120,6 +120,28 @@ def demo():
         print(workouts[i])
 
 
+from dataclasses import dataclass, field, InitVar
+from typing import Tuple
+
+@dataclass(frozen=True)
+class Exercise:
+    raw: str
+    tokens: Tuple[str, ...] = field(init=False)
+
+    def __post_init__(self):
+        # Process the raw string into tokens
+        processed_tokens = tuple(
+            token.strip().rstrip(".") 
+            for token in self.raw.lower().strip().split(".")
+            if token.strip()
+        )
+        # hack: object.__setattr__ because frozen=True prevents normal assignment
+        object.__setattr__(self, 'tokens', processed_tokens)
+
+    def num_levels(self):
+        return len(self.tokens)
+
+
 def main():
     parser = argparse.ArgumentParser(description="Gym workout processor")
     parser.add_argument("--update-cache", action="store_true", help="Fetch workouts from Notes and save to cache")
@@ -181,26 +203,7 @@ def main():
         # e.g. python main.py "biceps. ez curl." will match all biceps and then further match for just biceps on ez curl.
 
 
-        from dataclasses import dataclass, field, InitVar
-        from typing import Tuple
-
-        @dataclass(frozen=True)
-        class Exercise:
-            raw: str
-            tokens: Tuple[str, ...] = field(init=False)
-
-            def __post_init__(self):
-                # Process the raw string into tokens
-                processed_tokens = tuple(
-                    token.strip().rstrip(".") 
-                    for token in self.raw.lower().strip().split(".")
-                    if token.strip()
-                )
-                # hack: object.__setattr__ because frozen=True prevents normal assignment
-                object.__setattr__(self, 'tokens', processed_tokens)
-
-            def num_levels(self):
-                return len(self.tokens)
+        
 
 
         def _experimental_exercise_grouping_fn(line):
@@ -281,8 +284,8 @@ def main():
 
 
         # metadata: exercise mapping config
-        EXERCISE_KEY = _default_exercise_key
-        # EXERCISE_KEY = Exercise
+        # EXERCISE_KEY = _default_exercise_key
+        EXERCISE_KEY = Exercise
 
 
 
