@@ -123,7 +123,7 @@ def demo():
 from dataclasses import dataclass, field, InitVar
 from typing import Tuple
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, order=True)
 class Exercise:
     raw: str
     tokens: Tuple[str, ...] = field(init=False)
@@ -140,6 +140,9 @@ class Exercise:
 
     def num_levels(self):
         return len(self.tokens)
+
+    def __str__(self):
+        return ". ".join(self.tokens)
 
 
 def main():
@@ -317,7 +320,8 @@ def main():
         exercise_to_num_datapoints = {}
         for exercise in exercises_to_plot:
             if exercise in exercise_data:
-                exercise_to_num_datapoints[exercise] = len(exercise_data[exercise])
+                # cast exercise to str to avoid JSON serialization problems.
+                exercise_to_num_datapoints[str(exercise)] = len(exercise_data[exercise])
                 # plot_exercise_boxplot(exercise, exercise_data[exercise], show_plot=show_plot)
 
         import inspect
