@@ -287,8 +287,8 @@ def main():
 
 
         # metadata: exercise mapping config
-        # EXERCISE_KEY = _default_exercise_key
-        EXERCISE_KEY = Exercise
+        EXERCISE_KEY = _default_exercise_key
+        # EXERCISE_KEY = Exercise
 
 
 

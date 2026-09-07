@@ -24,6 +24,7 @@ Saves JSON cache only if it doesn’t already exist
 
 `export PYTHONHASHSEED=0`
 `python main.py --process-cache`
+`python main.py --process-cache "all"`
 
 ```
 Looks for cached JSON files in the current directory
