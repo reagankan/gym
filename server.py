@@ -9,7 +9,7 @@ import sys
 import types
 from datetime import datetime
 from pathlib import Path
-from flask import Flask, jsonify, Response, send_from_directory
+from flask import Flask, jsonify, Response, request, send_from_directory
 
 # Use the real macnotesapp on macOS; stub it elsewhere (e.g. the Linux server)
 # so importing main.py doesn't fail.
@@ -25,7 +25,8 @@ except ImportError:
 
 from config_utils import refresh_config
 from main import extract_exercise_weights
-from plot_utils import plot_exercise_boxplot
+from plot_utils import (plot_exercise_boxplot, plot_filename, parse_horizon,
+                        DEFAULT_PREDICT, PREDICT_DIR_NAME)
 from io_utils import WORKOUTS_DIR
 
 
@@ -40,6 +41,11 @@ os.chdir(PROJECT_DIR)
 refresh_config()
 
 IMGS_DIR = os.path.join(PROJECT_DIR, "imgs")
+PREDICT_DIR = os.path.join(PROJECT_DIR, PREDICT_DIR_NAME)
+
+# Parsed exercise data, reused across on-demand plot requests; reloaded when the
+# chosen workouts cache file (or its mtime) changes.
+_exercise_cache = {"key": None, "by_filename": None, "file": None}
 
 IS_MAC = sys.platform == "darwin"
 
@@ -71,6 +77,7 @@ progress { width: 80%; }
 <select id="exercises" onchange="showImg(this.value)">
   <option value="">-- select exercise --</option>
 </select>
+<button id="btn-predict" onclick="togglePredict()" title="Linear regression on the per-date average over the last 6 months">Show {{PREDICT}} projection</button>
 <div id="img-container"></div>
 <script>
 const isMac = {{IS_MAC}};
@@ -129,12 +136,26 @@ async function streamGraphs() {
     }
   } catch(e) { status.textContent = 'Error: ' + e; pc.style.display = 'none'; btn.disabled = false; }
 }
+const PREDICT = '{{PREDICT}}';
+let predictOn = false;
+function togglePredict() {
+  predictOn = !predictOn;
+  document.getElementById('btn-predict').textContent = predictOn ? 'Hide projection' : 'Show ' + PREDICT + ' projection';
+  showImg(document.getElementById('exercises').value);
+}
 function showImg(name) {
   const c = document.getElementById('img-container');
   c.innerHTML = '';
   if (name) {
     const img = document.createElement('img');
-    img.src = 'imgs/' + encodeURIComponent(name) + '?t=' + Date.now();
+    img.src = predictOn
+      ? 'api/plot/' + encodeURIComponent(name) + '?predict=' + PREDICT + '&t=' + Date.now()
+      : 'imgs/' + encodeURIComponent(name) + '?t=' + Date.now();
+    if (predictOn) {
+      status.textContent = 'Generating projection...';
+      img.onload = () => { status.textContent = ''; };
+      img.onerror = () => { status.textContent = 'Could not generate projection for ' + name; };
+    }
     c.appendChild(img);
   }
 }
@@ -155,7 +176,8 @@ loadExercises();
 
 @app.route("/")
 def index():
-    return HTML.replace("{{IS_MAC}}", "true" if IS_MAC else "false")
+    return (HTML.replace("{{IS_MAC}}", "true" if IS_MAC else "false")
+                .replace("{{PREDICT}}", DEFAULT_PREDICT))
 
 
 @app.route("/api/update-cache", methods=["POST"])
@@ -236,6 +258,65 @@ def process_cache_stream():
             yield f'data: {json.dumps({"error": str(e)})}\n\n'
 
     return Response(generate(), mimetype='text/event-stream')
+
+
+def _latest_cache_file():
+    json_files = list(Path(WORKOUTS_DIR).glob("workouts_start_*_end_*_num_*.json"))
+    if not json_files:
+        return None
+    NUM_RE = re.compile(r"_num_(\d+)\.json$")
+    def extract_num(p):
+        m = NUM_RE.search(p.name)
+        return int(m.group(1)) if m else -1
+    return max(json_files, key=extract_num)
+
+
+def _exercises_by_filename():
+    """Returns ({png filename: (exercise, exercise_data)}, cache file) for the latest cache."""
+    chosen_file = _latest_cache_file()
+    if chosen_file is None:
+        return None, None
+    key = (str(chosen_file), chosen_file.stat().st_mtime)
+    if _exercise_cache["key"] != key:
+        with open(chosen_file, "r", encoding="utf-8") as f:
+            workouts = json.load(f)
+        exercise_data = extract_exercise_weights(workouts, excerise_key=_exercise_key)[0]
+        _exercise_cache.update(
+            key=key,
+            file=chosen_file,
+            by_filename={plot_filename(ex): (ex, data) for ex, data in exercise_data.items()},
+        )
+    return _exercise_cache["by_filename"], _exercise_cache["file"]
+
+
+@app.route("/api/plot/<filename>")
+def plot_on_demand(filename):
+    """
+    Serve an exercise chart. With ?predict=<horizon> (e.g. 3m, 1y), serve the
+    linear-regression projection version, generating it on first request and
+    regenerating whenever the workouts cache is newer than the saved PNG.
+    """
+    predict = request.args.get("predict")
+    if not predict:
+        return send_from_directory(IMGS_DIR, filename)
+    try:
+        _, label = parse_horizon(predict)
+    except ValueError as e:
+        return jsonify(error=str(e)), 400
+
+    by_filename, cache_file = _exercises_by_filename()
+    if not by_filename or filename not in by_filename:
+        return jsonify(error=f"unknown exercise chart {filename!r}"), 404
+
+    exercise, data = by_filename[filename]
+    out_name = plot_filename(exercise, label)
+    out_path = os.path.join(PREDICT_DIR, out_name)
+    if not os.path.exists(out_path) or os.path.getmtime(out_path) < cache_file.stat().st_mtime:
+        try:
+            plot_exercise_boxplot(exercise, data, show_plot=False, predict=predict, out_dir=PREDICT_DIR)
+        finally:
+            plt.close('all')
+    return send_from_directory(PREDICT_DIR, out_name)
 
 
 @app.route("/api/exercises")

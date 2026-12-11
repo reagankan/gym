@@ -3,8 +3,10 @@ from notes_utils import get_notes
 from parser_utils import parse_html, parse_workout
 from date_utils import infer_workout_date_range
 from io_utils import save_workouts_to_json, load_workouts_from_json, WORKOUTS_DIR, load_cache
-from plot_utils import plot_exercise_boxplot
+from plot_utils import plot_exercise_boxplot, parse_horizon, DEFAULT_PREDICT, PREDICT_DIR_NAME
 from stats_utils import remove_outliers
+
+import matplotlib.pyplot as plt
 
 import argparse
 import json
@@ -157,6 +159,17 @@ def main():
     )
 
 
+    parser.add_argument(
+        "--predict",
+        nargs="?",
+        const=DEFAULT_PREDICT,
+        default=None,
+        metavar="DURATION",
+        help=f'With --process-cache: add a linear-regression projection of the per-date average '
+             f'(last 6 months) this far ahead, e.g. 3m, 6m, 1y, 2w, 90d. '
+             f'Bare --predict = {DEFAULT_PREDICT}. Saved to {PREDICT_DIR_NAME}/.'
+    )
+
     # read only operations (helpful for developing)
     parser.add_argument("--list", action="store_true", help="returns unique exercises")
 
@@ -183,6 +196,14 @@ def main():
 
 
     args = parser.parse_args()
+
+    if args.predict is not None:
+        if args.process_cache is None:
+            parser.error("--predict requires --process-cache")
+        try:
+            parse_horizon(args.predict)
+        except ValueError as e:
+            parser.error(str(e))
 
     if args.list:
 
@@ -322,7 +343,15 @@ def main():
             if exercise in exercise_data:
                 # cast exercise to str to avoid JSON serialization problems.
                 exercise_to_num_datapoints[str(exercise)] = len(exercise_data[exercise])
-                # plot_exercise_boxplot(exercise, exercise_data[exercise], show_plot=show_plot)
+                print(plot_exercise_boxplot(exercise, exercise_data[exercise], show_plot=False))
+                if args.predict is not None:
+                    print(plot_exercise_boxplot(exercise, exercise_data[exercise], show_plot=False,
+                                                predict=args.predict))
+                if show_plot:
+                    plt.show()
+                plt.close("all")
+            else:
+                print(f"no data for exercise {exercise!r} (see --list for names)")
 
         import inspect
         src = inspect.getsource(EXERCISE_KEY)
