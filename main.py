@@ -331,7 +331,7 @@ def main():
         fn_hash = hash(src) # export PYTHONHASHSEED=0
         fn_hash_str = f"pos_{fn_hash}" if fn_hash >= 0 else f"neg_{-fn_hash}"
 
-        file_path = Path(".", "stats", f"{cache_filename.name.strip(".json")}_{fn_hash_str}.json")
+        file_path = Path(".", "stats", f"{cache_filename.name.strip('.json')}_{fn_hash_str}.json")
         with open(file_path, "w", encoding="utf-8") as f:
 
             stats_dict["exercise_key"] = {

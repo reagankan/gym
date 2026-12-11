@@ -11,19 +11,26 @@ from datetime import datetime
 from pathlib import Path
 from flask import Flask, jsonify, Response, send_from_directory
 
-# Stub macnotesapp so importing main.py doesn't fail on Linux
-# if 'macnotesapp' not in sys.modules:
-#     _stub = types.ModuleType('macnotesapp')
-#     class _NotAvailable:
-#         def __call__(self, *a, **kw):
-#             raise ImportError("macnotesapp is not available on this platform (macOS only) XXX")
-#     _stub.NotesApp = _NotAvailable()
-#     sys.modules['macnotesapp'] = _stub
+# Use the real macnotesapp on macOS; stub it elsewhere (e.g. the Linux server)
+# so importing main.py doesn't fail.
+try:
+    import macnotesapp  # noqa: F401
+except ImportError:
+    _stub = types.ModuleType('macnotesapp')
+    class _NotAvailable:
+        def __call__(self, *a, **kw):
+            raise ImportError("macnotesapp is not available on this platform (macOS only)")
+    _stub.NotesApp = _NotAvailable()
+    sys.modules['macnotesapp'] = _stub
 
 from config_utils import refresh_config
 from main import extract_exercise_weights
 from plot_utils import plot_exercise_boxplot
 from io_utils import WORKOUTS_DIR
+
+
+def _exercise_key(line):
+    return line.strip().lower()
 
 app = Flask(__name__)
 
@@ -185,10 +192,10 @@ def process_cache():
         with open(chosen_file, "r", encoding="utf-8") as f:
             workouts = json.load(f)
 
-        exercise_data = extract_exercise_weights(workouts)
+        exercise_data = extract_exercise_weights(workouts, excerise_key=_exercise_key)[0]
 
         for exercise in sorted(exercise_data.keys()):
-            plot_exercise_boxplot(exercise, exercise_data[exercise])
+            plot_exercise_boxplot(exercise, exercise_data[exercise], show_plot=False)
             plt.close('all')
 
         return jsonify(status=f"Generated plots for {len(exercise_data)} exercises from {chosen_file.name}")
@@ -215,12 +222,12 @@ def process_cache_stream():
             with open(chosen_file, "r", encoding="utf-8") as f:
                 workouts = json.load(f)
 
-            exercise_data = extract_exercise_weights(workouts)
+            exercise_data = extract_exercise_weights(workouts, excerise_key=_exercise_key)[0]
             exercises = sorted(exercise_data.keys())
             total = len(exercises)
 
             for i, exercise in enumerate(exercises, 1):
-                plot_exercise_boxplot(exercise, exercise_data[exercise])
+                plot_exercise_boxplot(exercise, exercise_data[exercise], show_plot=False)
                 plt.close('all')
                 yield f'data: {json.dumps({"current": i, "total": total, "exercise": exercise})}\n\n'
 
